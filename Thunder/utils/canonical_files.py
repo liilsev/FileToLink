@@ -36,7 +36,7 @@ _CACHE_PRUNE_INTERVAL = 50
 
 _cache_by_unique_id: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
 _cache_by_hash: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
-_cache_by_message_id: OrderedDict[int, tuple[float, dict[str, Any]]] = OrderedDict()
+_cache_by_message_id: OrderedDict[tuple[int, int], tuple[float, dict[str, Any]]] = OrderedDict()
 
 _upload_locks: dict[str, asyncio.Lock] = {}
 _upload_lock_counts: dict[str, int] = {}
@@ -173,7 +173,7 @@ def _repopulate_siblings(record: dict[str, Any], ts: float, now: float) -> None:
     for cache, key in (
         (_cache_by_unique_id, record.get("file_unique_id")),
         (_cache_by_hash, record.get("public_hash")),
-        (_cache_by_message_id, record.get("canonical_message_id")),
+        (_cache_by_message_id, (int(record.get("canonical_chat_id") or Var.BIN_CHANNEL), int(record["canonical_message_id"])) if record.get("canonical_message_id") is not None else None),
     ):
         if key is None:
             continue
@@ -212,8 +212,12 @@ def _remember(record: dict[str, Any]) -> dict[str, Any]:
             _repopulate_siblings(current, current_ts, now)
             return current
         previous_message_id = current.get("canonical_message_id")
-        if previous_message_id is not None and previous_message_id != canonical_message_id:
-            _cache_by_message_id.pop(previous_message_id, None)
+        previous_chat_id = int(current.get("canonical_chat_id") or Var.BIN_CHANNEL)
+        incoming_chat_id = int(record.get("canonical_chat_id") or Var.BIN_CHANNEL)
+        if previous_message_id is not None and (
+            previous_chat_id, int(previous_message_id)
+        ) != (incoming_chat_id, int(canonical_message_id)):
+            _cache_by_message_id.pop((previous_chat_id, int(previous_message_id)), None)
 
     _insert_counter += 1
     should_prune = (_insert_counter % _CACHE_PRUNE_INTERVAL == 0)
@@ -229,8 +233,9 @@ def _remember(record: dict[str, Any]) -> dict[str, Any]:
         if should_prune:
             _prune_cache(_cache_by_hash)
     if canonical_message_id is not None:
-        _cache_by_message_id[canonical_message_id] = (now, record)
-        _cache_by_message_id.move_to_end(canonical_message_id)
+        message_key = (int(record.get("canonical_chat_id") or Var.BIN_CHANNEL), int(canonical_message_id))
+        _cache_by_message_id[message_key] = (now, record)
+        _cache_by_message_id.move_to_end(message_key)
         if should_prune:
             _prune_cache(_cache_by_message_id)
     return record
@@ -255,8 +260,11 @@ def _forget(record: dict[str, Any]) -> None:
         _cache_by_unique_id.pop(file_unique_id, None)
     if public_hash and matches(_cache_by_hash, public_hash):
         _cache_by_hash.pop(public_hash, None)
-    if canonical_message_id is not None and matches(_cache_by_message_id, canonical_message_id):
-        _cache_by_message_id.pop(canonical_message_id, None)
+    message_key = (
+        int(record.get("canonical_chat_id") or Var.BIN_CHANNEL), int(canonical_message_id)
+    ) if canonical_message_id is not None else None
+    if message_key is not None and matches(_cache_by_message_id, message_key):
+        _cache_by_message_id.pop(message_key, None)
 
 
 async def get_file_by_unique_id(file_unique_id: str) -> dict[str, Any] | None:
@@ -275,11 +283,15 @@ async def get_file_by_hash(public_hash: str) -> dict[str, Any] | None:
     return _remember(record) if record else None
 
 
-async def get_file_by_message_id(canonical_message_id: int) -> dict[str, Any] | None:
-    cached = _cache_get(_cache_by_message_id, canonical_message_id)
+async def get_file_by_message_id(
+    canonical_message_id: int, canonical_chat_id: int | None = None
+) -> dict[str, Any] | None:
+    chat_id = int(canonical_chat_id or Var.BIN_CHANNEL)
+    message_key = (chat_id, int(canonical_message_id))
+    cached = _cache_get(_cache_by_message_id, message_key)
     if cached:
         return cached
-    record = await db.get_file_by_message_id(canonical_message_id)
+    record = await db.get_file_by_message_id(canonical_message_id, canonical_chat_id=chat_id)
     return _remember(record) if record else None
 
 
