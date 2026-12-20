@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/fyaz05/Resources@main/FileToLink/Thunder.jpg" alt="Thunder Logo" width="120">
-  <h1 align="center">⚡ Thunder</h1>
+  <img src="https://cdn.jsdelivr.net/gh/fyaz05/Resources@main/FileToLink/Thunder.jpg" alt="ReelRelay FTL Logo" width="120">
+  <h1 align="center">⚡ ReelRelay FTL</h1>
 </p>
 
 <p align="center">
-  <b>High-Performance Telegram File-to-Link Bot for Direct Links & Streaming</b>
+  <b>ReelRelay FTL — Telegram File-to-Link Bot for Direct Links & Streaming</b>
 </p>
 
 <p align="center">
@@ -52,7 +52,7 @@
 
 ## About The Project
 
-**Thunder** is a Telegram bot that turns files into high-speed direct links for streaming and downloading. Share files via HTTP(S) links without downloading them through Telegram first.
+**ReelRelay FTL** is a Telegram bot that turns files into high-speed direct links for streaming and downloading. Share files via HTTP(S) links without downloading them through Telegram first.
 
 ### 💡 Perfect For
 
