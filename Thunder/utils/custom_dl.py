@@ -162,30 +162,36 @@ class ByteStreamer:
     def __init__(self, client: Client) -> None:
         self.client = client
         self.chat_id = int(Var.BIN_CHANNEL)
-        self._message_cache: OrderedDict[int, tuple[float, Message]] = OrderedDict()
+        self._message_cache: OrderedDict[tuple[int, int], tuple[float, Message]] = OrderedDict()
         self._cache_generation = 0
 
-    def _cached_message(self, message_id: int) -> Message | None:
-        cached = self._message_cache.get(message_id)
+    def _cached_message(self, message_id: int, chat_id: int | None = None) -> Message | None:
+        key = (int(chat_id or self.chat_id), int(message_id))
+        cached = self._message_cache.get(key)
         if cached is None:
             return None
         expires_at, message = cached
         if time.monotonic() >= expires_at:
-            self._message_cache.pop(message_id, None)
+            self._message_cache.pop(key, None)
             return None
-        self._message_cache.move_to_end(message_id)
+        self._message_cache.move_to_end(key)
         return message
 
-    def _remember_message(self, message_id: int, message: Message) -> None:
-        self._message_cache[message_id] = (time.monotonic() + MESSAGE_CACHE_TTL_SECONDS, message)
-        self._message_cache.move_to_end(message_id)
+    def _remember_message(self, message_id: int, message: Message, chat_id: int | None = None) -> None:
+        key = (int(chat_id or (message.chat.id if message.chat else self.chat_id)), int(message_id))
+        self._message_cache[key] = (time.monotonic() + MESSAGE_CACHE_TTL_SECONDS, message)
+        self._message_cache.move_to_end(key)
         while len(self._message_cache) > MESSAGE_CACHE_MAX_ITEMS:
             self._message_cache.popitem(last=False)
 
-    def _evict_message(self, message_id: int | None) -> None:
+    def _evict_message(self, message_id: int | None, chat_id: int | None = None) -> None:
         if message_id is not None:
             self._cache_generation += 1
-            self._message_cache.pop(message_id, None)
+            if chat_id is None:
+                for key in [key for key in self._message_cache if key[1] == int(message_id)]:
+                    self._message_cache.pop(key, None)
+            else:
+                self._message_cache.pop((int(chat_id), int(message_id)), None)
 
     async def get_message(
         self,
@@ -194,8 +200,10 @@ class ByteStreamer:
         *,
         max_flood_wait: float | None = None,
         deadline: Deadline | None = None,
+        chat_id: int | None = None,
     ) -> Message:
-        cached = self._cached_message(message_id)
+        source_chat_id = int(chat_id or self.chat_id)
+        cached = self._cached_message(message_id, source_chat_id)
         if cached is not None:
             return cached
         generation = self._cache_generation
@@ -203,7 +211,7 @@ class ByteStreamer:
         while True:
             try:
                 message = await fetch_message(
-                    self.client, self.chat_id, message_id, deadline=deadline)
+                    self.client, source_chat_id, message_id, deadline=deadline)
                 break
             except FLOOD_WAIT_ERRORS as e:
                 # Recompute at flood time: the fetch may have consumed most of
@@ -216,7 +224,7 @@ class ByteStreamer:
                     raise StreamThrottled(flood_wait_seconds(e)) from e
             except Exception as e:
                 if isinstance(e, _MESSAGE_CACHE_INVALID_ERRORS):
-                    self._evict_message(message_id)
+                    self._evict_message(message_id, source_chat_id)
                 if isinstance(e, TRANSIENT_STREAM_ERRORS):
                     raise StreamRetryable(2, f"Telegram did not answer ({type(e).__name__})") from e
                 logger.debug(f"Error fetching message {message_id}: {e}", exc_info=True)
@@ -226,7 +234,7 @@ class ByteStreamer:
             self._evict_message(message_id)
             raise FileNotFound(f"Message {message_id} not found")
         if generation == self._cache_generation:
-            self._remember_message(message_id, message)
+            self._remember_message(message_id, message, source_chat_id)
         return message
 
     async def stream_file(
@@ -316,7 +324,8 @@ class ByteStreamer:
                     logger.debug(f"{type(e).__name__}: refreshing message {refresh_id}")
                     refreshed = await self.get_message(
                         refresh_id, budget, max_flood_wait=max_flood_wait,
-                        deadline=None if policy.started_stream else deadline)
+                        deadline=None if policy.started_stream else deadline,
+                        chat_id=(target.chat.id if target.chat else self.chat_id))
                     if get_uniqid(refreshed) != expected_unique_id:
                         self._evict_message(refresh_id)
                         raise FileNotFound(
