@@ -55,6 +55,11 @@ BATCH_UPDATE_INTERVAL = 5
 MESSAGE_DELAY = 0.5
 
 
+async def identity_media(m_msg: Message) -> Message:
+    """Use the original channel post as the canonical media; never copy it."""
+    return m_msg
+
+
 async def fwd_media(m_msg: Message) -> Message | None:
     try:
         return await with_flood_retry(lambda: m_msg.copy(chat_id=Var.BIN_CHANNEL))
@@ -313,7 +318,7 @@ async def channel_receive_handler(bot: Client, msg: Message):
 
         try:
             shortener_val = await get_shortener_status(client, message)
-            canonical_record, stored_msg, reused_existing = await get_or_create_canonical_file(message, fwd_media)
+            canonical_record, stored_msg, reused_existing = await get_or_create_canonical_file(message, identity_media)
             if reused_existing and not canonical_record and not stored_msg:
                 # Validation was throttled: no confirmed copy to serve and no
                 # reason to create an unrecorded duplicate in BIN.
@@ -321,27 +326,21 @@ async def channel_receive_handler(bot: Client, msg: Message):
             if reused_existing and stored_msg:
                 await safe_delete_message(stored_msg)
                 stored_msg = None
-            if canonical_record:
-                links = await gen_canonical_links(
-                    file_name=canonical_record["file_name"],
-                    file_size=int(canonical_record.get("file_size", 0) or 0),
-                    public_hash=canonical_record["public_hash"],
-                    shortener=shortener_val
-                )
-                reply_to_message_id = int(canonical_record["canonical_message_id"])
-            else:
-                if not stored_msg:
-                    stored_msg = await fwd_media(message)
-                    if not stored_msg:
-                        logger.error(
-                            f"Failed to forward media from channel {chat_id}. Ignoring.")
-                        return
-                links = await gen_links(stored_msg, shortener=shortener_val)
-                reply_to_message_id = stored_msg.id
+            if not canonical_record:
+                logger.error(
+                    f"Could not index original channel message {chat_id}/{message.id}; "
+                    "refusing to copy media into BIN_CHANNEL as a fallback.")
+                return
+            links = await gen_canonical_links(
+                file_name=canonical_record["file_name"],
+                file_size=int(canonical_record.get("file_size", 0) or 0),
+                public_hash=canonical_record["public_hash"],
+                shortener=shortener_val
+            )
+            stored_msg = message
+            reply_to_message_id = message.id
             source_info = chat.title or "Unknown Channel"
-            # When we reused an existing canonical BIN copy, stored_msg is intentionally
-            # None so send_channel_links falls back to StreamBot.send_message(...,
-            # reply_to_message_id=...) and keeps the log threaded to the canonical message.
+            # The link notice is replied to the original source-channel post.
 
             if notification_msg:
                 try:
