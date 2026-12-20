@@ -153,7 +153,7 @@ if _console_stream is not None:
 listener = QueueListener(log_queue, *handlers, respect_handler_level=True)
 listener.start()
 
-logger = logging.getLogger("ThunderBot")
+logger = logging.getLogger("ReelRelayFTL")
 logger.setLevel(logging.INFO)
 logger.propagate = False
 logger.addHandler(QueueHandler(log_queue))
