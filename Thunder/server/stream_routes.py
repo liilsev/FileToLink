@@ -920,7 +920,8 @@ async def canonical_media_delivery(request: web.Request):
         _raise_if_overloaded()
         file_record = await _load_canonical_record(secure_hash)
         unique_id = _resolve_unique_id(file_record)
-        media_ref = int(file_record["canonical_message_id"])
+        message_id = int(file_record["canonical_message_id"])
+        source_chat_id = int(file_record.get("canonical_chat_id") or Var.BIN_CHANNEL)
     except (InvalidHash, FileNotFound) as e:
         logger.debug(f"Canonical client error: {type(e).__name__} - {e}", exc_info=True)
         raise web.HTTPNotFound(text="Resource not found", headers=CORS_HEADERS) from e
@@ -934,12 +935,20 @@ async def canonical_media_delivery(request: web.Request):
             headers=CORS_HEADERS) from e
 
     async def serve(streamer: ByteStreamer, deadline: Deadline) -> web.StreamResponse:
+        budget = FloodBudget()
+        remaining = deadline.remaining()
+        if remaining <= 0:
+            raise TimeoutError("the setup deadline expired before the metadata fetch")
+        async with asyncio.timeout(remaining):
+            target = await streamer.get_message(
+                message_id, budget, deadline=deadline, chat_id=source_chat_id)
         return await _serve_media_response(
             request,
             file_info=file_record,
             streamer=streamer,
-            media_ref=media_ref,
+            media_ref=target,
             unique_id=unique_id,
+            budget=budget,
             deadline=deadline,
         )
 
