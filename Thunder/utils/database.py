@@ -464,9 +464,14 @@ class Database:
     async def get_file_by_hash(self, public_hash: str) -> dict[str, Any] | None:
         return await self.files_col.find_one({"public_hash": public_hash})
 
-    async def get_file_by_message_id(self, canonical_message_id: int) -> dict[str, Any] | None:
+    async def get_file_by_message_id(
+        self, canonical_message_id: int, *, canonical_chat_id: int | None = None
+    ) -> dict[str, Any] | None:
         try:
-            return await self.files_col.find_one({"canonical_message_id": canonical_message_id})
+            query: dict[str, Any] = {"canonical_message_id": canonical_message_id}
+            if canonical_chat_id is not None:
+                query["canonical_chat_id"] = canonical_chat_id
+            return await self.files_col.find_one(query)
         except Exception as e:
             logger.error(
                 f"Error getting file by message_id {canonical_message_id}: {e}",
