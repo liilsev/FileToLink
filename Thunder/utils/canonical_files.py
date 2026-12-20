@@ -67,6 +67,7 @@ def build_file_record(
         "file_unique_id": file_unique_id,
         "public_hash": build_public_hash(file_unique_id),
         "canonical_message_id": stored_message.id,
+        "canonical_chat_id": stored_message.chat.id if stored_message.chat else None,
         "file_name": get_fname(stored_message),
         "mime_type": mime_from_media(media),
         "file_size": getattr(media, "file_size", 0) or 0,
@@ -378,7 +379,9 @@ async def _fetch_canonical_message(record: dict[str, Any]) -> Message | None:
         deadline = Deadline(Var.OPERATION_SETUP_DEADLINE)
         message = await with_flood_retry(
             lambda: fetch_message(
-                StreamBot, int(Var.BIN_CHANNEL), int(canonical_message_id),
+                StreamBot,
+                int(record.get("canonical_chat_id") or Var.BIN_CHANNEL),
+                int(canonical_message_id),
                 deadline=deadline),
             max_wait=DEFAULT_MAX_FLOOD_WAIT_SECONDS,
             deadline=deadline,
