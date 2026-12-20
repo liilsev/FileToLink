@@ -620,7 +620,9 @@ async def _maintain_ingest_claim(
 
 async def get_or_create_canonical_file(
     source_message: Message,
-    copy_media: Callable[[Message], Awaitable[Message | None]]
+    copy_media: Callable[[Message], Awaitable[Message | None]],
+    *,
+    delete_orphan: bool = True,
 ) -> tuple[dict[str, Any] | None, Message | None, bool]:
     file_unique_id = get_uniqid(source_message)
     if not file_unique_id:
@@ -722,7 +724,7 @@ async def get_or_create_canonical_file(
                         if reusable_record:
                             schedule_touch_file_record(reusable_record, reused=True)
                             return reusable_record, stored_message, True
-                        if stored_message:
+                        if stored_message and delete_orphan:
                             try:
                                 await stored_message.delete()
                             except Exception as e:
