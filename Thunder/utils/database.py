@@ -133,6 +133,22 @@ class Database:
             index_info = await self.files_col.index_information()
             if "canonical_message_id_1" in index_info:
                 await self.files_col.drop_index("canonical_message_id_1")
+
+            # Records written before channel-aware indexing have no chat ID.
+            # They all refer to the legacy BIN_CHANNEL, so backfill that value
+            # before creating the compound unique index. Without this migration,
+            # MongoDB treats missing/null chat IDs as the same index key and can
+            # reject a collection containing multiple legacy records.
+            await self.files_col.update_many(
+                {
+                    "canonical_message_id": {"$exists": True},
+                    "$or": [
+                        {"canonical_chat_id": {"$exists": False}},
+                        {"canonical_chat_id": None},
+                    ],
+                },
+                {"$set": {"canonical_chat_id": Var.BIN_CHANNEL}},
+            )
             await self.files_col.create_index(
                 [("canonical_chat_id", 1), ("canonical_message_id", 1)],
                 unique=True,
