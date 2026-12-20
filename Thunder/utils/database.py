@@ -127,6 +127,18 @@ class Database:
                 await self._deduplicate_users()
                 await self.col.create_index("id", unique=True)
 
+        async def create_canonical_source_index() -> None:
+            # Older releases used a globally unique message ID index. Telegram
+            # message IDs are only unique within a chat, so migrate it safely.
+            index_info = await self.files_col.index_information()
+            if "canonical_message_id_1" in index_info:
+                await self.files_col.drop_index("canonical_message_id_1")
+            await self.files_col.create_index(
+                [("canonical_chat_id", 1), ("canonical_message_id", 1)],
+                unique=True,
+                name="canonical_chat_message_unique",
+            )
+
         index_specs = (
             ("banned_users.user_id",
              partial(self.banned_users_col.create_index, "user_id", unique=True)),
@@ -149,8 +161,7 @@ class Database:
              partial(self.files_col.create_index, "file_unique_id", unique=True)),
             ("files.public_hash",
              partial(self.files_col.create_index, "public_hash", unique=True)),
-            ("files.canonical_message_id",
-             partial(self.files_col.create_index, "canonical_message_id", unique=True)),
+            ("files.canonical_chat_message_id", create_canonical_source_index),
             ("files.created_at",
              partial(self.files_col.create_index, "created_at")),
             ("files.last_seen_at",
