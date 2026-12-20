@@ -318,13 +318,13 @@ async def channel_receive_handler(bot: Client, msg: Message):
 
         try:
             shortener_val = await get_shortener_status(client, message)
-            canonical_record, stored_msg, reused_existing = await get_or_create_canonical_file(message, identity_media)
+            canonical_record, stored_msg, reused_existing = await get_or_create_canonical_file(message, identity_media, delete_orphan=False)
             if reused_existing and not canonical_record and not stored_msg:
                 # Validation was throttled: no confirmed copy to serve and no
                 # reason to create an unrecorded duplicate in BIN.
                 return
             if reused_existing and stored_msg:
-                await safe_delete_message(stored_msg)
+                # The source message belongs to the user's channel; never delete it.
                 stored_msg = None
             if not canonical_record:
                 logger.error(
